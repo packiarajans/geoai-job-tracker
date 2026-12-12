@@ -64,6 +64,14 @@ SKILL_WEIGHTS = {
     "hyderabad": 4,
 }
 
+# Countries to search: display name (Jooble) and Adzuna country code
+COUNTRIES = [
+    {"name": "India", "adzuna": "in"},
+    {"name": "Netherlands", "adzuna": "nl"},
+    {"name": "Germany", "adzuna": "de"},
+    {"name": "Australia", "adzuna": "au"},
+]
+
 EXCLUDE_PATTERNS = re.compile(
     r"\b(intern|internship|fresher|0-1\s*yr|data\s*entry\s*operator|autocad\s*draftsman|telecaller|bpo)\b",
     re.IGNORECASE,
@@ -131,32 +139,38 @@ def fetch_jooble() -> list[dict]:
         return []
     results = []
     endpoint = f"https://jooble.org/api/{JOOBLE_API_KEY}"
-    for q in SEARCH_QUERIES:
-        try:
-            r = requests.post(endpoint, json={"keywords": q, "location": "India", "page": 1}, timeout=15)
-            if r.status_code != 200:
-                continue
-            for item in r.json().get("jobs", []):
-                title = item.get("title", "").strip()
-                snippet = re.sub(r"<[^>]+>", " ", item.get("snippet", "")).strip()
-                loc = item.get("location", "India").strip()
-                link = item.get("link", "").strip()
-                comp = item.get("company", "Hiring Organization").strip()
-                if not title or not link or EXCLUDE_PATTERNS.search(title):
-                    continue
-                results.append(
-                    {
-                        "title": title,
-                        "company": comp,
-                        "location": loc,
-                        "exp": "3–10 Yrs",
-                        "summary": snippet[:220] + ("..." if len(snippet) > 220 else ""),
-                        "url": link,
-                        "source": "Jooble",
-                    }
+    for country in COUNTRIES:
+        for q in SEARCH_QUERIES:
+            try:
+                r = requests.post(
+                    endpoint,
+                    json={"keywords": q, "location": country["name"], "page": 1},
+                    timeout=15,
                 )
-        except Exception as e:
-            print(f"[Jooble] Query '{q}' failed: {e}")
+                if r.status_code != 200:
+                    continue
+                for item in r.json().get("jobs", []):
+                    title = item.get("title", "").strip()
+                    snippet = re.sub(r"<[^>]+>", " ", item.get("snippet", "")).strip()
+                    loc = item.get("location", country["name"]).strip()
+                    link = item.get("link", "").strip()
+                    comp = item.get("company", "Hiring Organization").strip()
+                    if not title or not link or EXCLUDE_PATTERNS.search(title):
+                        continue
+                    results.append(
+                        {
+                            "title": title,
+                            "company": comp,
+                            "location": loc,
+                            "country": country["name"],
+                            "exp": "3–10 Yrs",
+                            "summary": snippet[:220] + ("..." if len(snippet) > 220 else ""),
+                            "url": link,
+                            "source": "Jooble",
+                        }
+                    )
+            except Exception as e:
+                print(f"[Jooble] {country['name']} / '{q}' failed: {e}")
     return results
 
 
@@ -164,40 +178,42 @@ def fetch_adzuna() -> list[dict]:
     if not (ADZUNA_APP_ID and ADZUNA_APP_KEY):
         return []
     results = []
-    for q in SEARCH_QUERIES[:5]:
-        try:
-            url = "https://api.adzuna.com/v1/api/jobs/in/search/1"
-            params = {
-                "app_id": ADZUNA_APP_ID,
-                "app_key": ADZUNA_APP_KEY,
-                "what": q,
-                "results_per_page": 15,
-                "max_days_old": 14,
-            }
-            r = requests.get(url, params=params, timeout=15)
-            if r.status_code != 200:
-                continue
-            for item in r.json().get("results", []):
-                title = item.get("title", "").strip()
-                desc = item.get("description", "").strip()
-                loc = item.get("location", {}).get("display_name", "India")
-                comp = item.get("company", {}).get("display_name", "Enterprise Employer")
-                link = item.get("redirect_url", "").strip()
-                if not title or not link or EXCLUDE_PATTERNS.search(title):
+    for country in COUNTRIES:
+        for q in SEARCH_QUERIES[:5]:
+            try:
+                url = f"https://api.adzuna.com/v1/api/jobs/{country['adzuna']}/search/1"
+                params = {
+                    "app_id": ADZUNA_APP_ID,
+                    "app_key": ADZUNA_APP_KEY,
+                    "what": q,
+                    "results_per_page": 15,
+                    "max_days_old": 14,
+                }
+                r = requests.get(url, params=params, timeout=15)
+                if r.status_code != 200:
                     continue
-                results.append(
-                    {
-                        "title": title,
-                        "company": comp,
-                        "location": loc,
-                        "exp": "3–8 Yrs",
-                        "summary": desc[:220] + ("..." if len(desc) > 220 else ""),
-                        "url": link,
-                        "source": "Adzuna",
-                    }
-                )
-        except Exception as e:
-            print(f"[Adzuna] Query '{q}' failed: {e}")
+                for item in r.json().get("results", []):
+                    title = item.get("title", "").strip()
+                    desc = item.get("description", "").strip()
+                    loc = item.get("location", {}).get("display_name", country["name"])
+                    comp = item.get("company", {}).get("display_name", "Enterprise Employer")
+                    link = item.get("redirect_url", "").strip()
+                    if not title or not link or EXCLUDE_PATTERNS.search(title):
+                        continue
+                    results.append(
+                        {
+                            "title": title,
+                            "company": comp,
+                            "location": loc,
+                            "country": country["name"],
+                            "exp": "3–8 Yrs",
+                            "summary": desc[:220] + ("..." if len(desc) > 220 else ""),
+                            "url": link,
+                            "source": "Adzuna",
+                        }
+                    )
+            except Exception as e:
+                print(f"[Adzuna] {country['name']} / '{q}' failed: {e}")
     return results
 
 
@@ -230,6 +246,7 @@ def main():
             "title": item["title"],
             "company": item["company"],
             "location": item["location"],
+            "country": item.get("country", "India"),
             "exp": item["exp"],
             "score": score,
             "cat": cat,
@@ -244,9 +261,9 @@ def main():
         existing_by_key[dedup_key] = new_entry
         new_count += 1
 
-    # Sort by highest fit score, keep top 40 active roles, and assign rank
+    # Sort by highest fit score, keep top 80 active roles, and assign rank
     merged.sort(key=lambda x: x.get("score", 0), reverse=True)
-    merged = merged[:40]
+    merged = merged[:80]
     for idx, job in enumerate(merged, start=1):
         job["rank"] = idx
 

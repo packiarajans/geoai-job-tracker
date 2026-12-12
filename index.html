@@ -431,6 +431,9 @@
                     <option value="Bengaluru">Bengaluru</option>
                     <option value="Hyderabad">Hyderabad</option>
                     <option value="Delhi">Delhi / NCR</option>
+                    <option value="Netherlands">Netherlands</option>
+                    <option value="Germany">Germany</option>
+                    <option value="Australia">Australia</option>
                 </select>
                 <select id="sortFilter" onchange="renderJobs()">
                     <option value="score">Sort: Highest Fit Score</option>
@@ -536,7 +539,7 @@
             let filtered = JOBS.filter(j => {
                 const matchQ = !q || (j.title + j.company + j.summary + j.match + j.location).toLowerCase().includes(q);
                 const matchCat = cat === 'ALL' || j.cat === cat;
-                const matchLoc = loc === 'ALL' || j.location.toLowerCase().includes(loc.toLowerCase());
+                const matchLoc = loc === 'ALL' || (j.location + ' ' + (j.country || '')).toLowerCase().includes(loc.toLowerCase());
                 return matchQ && matchCat && matchLoc;
             });
 
