@@ -204,7 +204,7 @@ def fetch_adzuna() -> list[dict]:
 def main():
     existing_jobs = []
     if os.path.exists("jobs.json"):
-        with open("jobs.json", "r", encoding="utf-8") as f:
+        with open("jobs.json", "r", encoding="utf-8-sig") as f:
             data = json.load(f)
             existing_jobs = data.get("jobs", [])
 
