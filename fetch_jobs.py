@@ -5,6 +5,13 @@ from datetime import datetime, timezone, timedelta
 from urllib.parse import urlparse
 import requests
 
+try:
+    from langdetect import detect_langs, DetectorFactory
+
+    DetectorFactory.seed = 0
+except Exception:  # langdetect missing: treat everything as English
+    detect_langs = None
+
 # Optional Gemini enrichment for newly discovered jobs
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 JOOBLE_API_KEY = os.getenv("JOOBLE_API_KEY", "").strip()
@@ -76,6 +83,55 @@ EXCLUDE_PATTERNS = re.compile(
     r"\b(intern|internship|fresher|0-1\s*yr|data\s*entry\s*operator|autocad\s*draftsman|telecaller|bpo)\b",
     re.IGNORECASE,
 )
+
+
+GEO_TERMS = re.compile(
+    r"(\bgis\b|geospatial|geo-spatial|geoai|geoinformat|geodata|geodaten|geodät|remote sensing|"
+    r"fernerkundung|earth observation|lidar|postgis|cartograph|kartograph|spatial data|"
+    r"digital twin|digitaler zwilling|photogrammetr|geomatics|geomatik|qgis|arcgis|\bfme\b)",
+    re.IGNORECASE,
+)
+
+
+def strip_html(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text or "")).strip()
+
+
+def to_english(text: str) -> tuple[str, bool]:
+    """Translate German/Dutch (or any non-English) text to English. Returns (text, was_translated)."""
+    if not text or len(text.strip()) < 4 or detect_langs is None:
+        return text, False
+    try:
+        top = detect_langs(text)[0]
+    except Exception:
+        return text, False
+    # Only translate text that is confidently German or Dutch (Afrikaans is often a Dutch mis-detection)
+    if not (top.lang in ("de", "nl", "af") and top.prob >= 0.85):
+        return text, False
+
+    if GEMINI_API_KEY:
+        try:
+            from google import genai
+
+            client = genai.Client(api_key=GEMINI_API_KEY)
+            resp = client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents="Translate this job-posting text to English. Return only the translation:\n" + text[:1500],
+            )
+            out = (resp.text or "").strip()
+            if out:
+                return out, True
+        except Exception as e:
+            print(f"[Translate] Gemini failed: {e}")
+    try:
+        from deep_translator import GoogleTranslator
+
+        out = GoogleTranslator(source="auto", target="en").translate(text[:4500])
+        if out:
+            return out, True
+    except Exception as e:
+        print(f"[Translate] fallback failed: {e}")
+    return text, False
 
 
 def normalize_url(url: str) -> str:
@@ -217,6 +273,74 @@ def fetch_adzuna() -> list[dict]:
     return results
 
 
+def fetch_arbeitnow() -> list[dict]:
+    """Free, keyless job board API (mostly Germany / DACH, some NL). Filtered to geospatial roles."""
+    results = []
+    for page in (1, 2, 3):
+        try:
+            r = requests.get("https://www.arbeitnow.com/api/job-board-api", params={"page": page}, timeout=20)
+            if r.status_code != 200:
+                break
+            for item in r.json().get("data", []):
+                title = (item.get("title") or "").strip()
+                desc = strip_html(item.get("description", ""))
+                link = (item.get("url") or "").strip()
+                loc = (item.get("location") or "Germany").strip()
+                blob = f"{title} {' '.join(item.get('tags', []))} {desc[:600]}"
+                if not title or not link or EXCLUDE_PATTERNS.search(title) or not GEO_TERMS.search(blob):
+                    continue
+                if item.get("remote"):
+                    loc = f"{loc} (Remote)"
+                results.append(
+                    {
+                        "title": title,
+                        "company": (item.get("company_name") or "Hiring Organization").strip(),
+                        "location": loc,
+                        "country": "Germany",
+                        "exp": "3–8 Yrs",
+                        "summary": desc[:220] + ("..." if len(desc) > 220 else ""),
+                        "url": link,
+                        "source": "Arbeitnow",
+                    }
+                )
+        except Exception as e:
+            print(f"[Arbeitnow] page {page} failed: {e}")
+    return results
+
+
+def fetch_remotive() -> list[dict]:
+    """Free remote-jobs API. Kept to a few requests per day, as Remotive asks."""
+    results = []
+    for q in ("GIS", "geospatial", "remote sensing"):
+        try:
+            r = requests.get("https://remotive.com/api/remote-jobs", params={"search": q, "limit": 20}, timeout=20)
+            if r.status_code != 200:
+                continue
+            for item in r.json().get("jobs", []):
+                title = (item.get("title") or "").strip()
+                desc = strip_html(item.get("description", ""))
+                link = (item.get("url") or "").strip()
+                if not title or not link or EXCLUDE_PATTERNS.search(title):
+                    continue
+                if not GEO_TERMS.search(f"{title} {desc[:600]}"):
+                    continue
+                results.append(
+                    {
+                        "title": title,
+                        "company": (item.get("company_name") or "Hiring Organization").strip(),
+                        "location": f"Remote ({(item.get('candidate_required_location') or 'Worldwide').strip()})",
+                        "country": "Remote",
+                        "exp": "3–8 Yrs",
+                        "summary": desc[:220] + ("..." if len(desc) > 220 else ""),
+                        "url": link,
+                        "source": "Remotive",
+                    }
+                )
+        except Exception as e:
+            print(f"[Remotive] Query '{q}' failed: {e}")
+    return results
+
+
 def main():
     existing_jobs = []
     if os.path.exists("jobs.json"):
@@ -227,7 +351,7 @@ def main():
     existing_by_url = {normalize_url(j["url"]): j for j in existing_jobs if j.get("url")}
     existing_by_key = {f"{j['title'].lower()}|{j['company'].lower()}": j for j in existing_jobs}
 
-    fresh_raw = fetch_jooble() + fetch_adzuna()
+    fresh_raw = fetch_jooble() + fetch_adzuna() + fetch_arbeitnow() + fetch_remotive()
     merged = list(existing_jobs)
 
     new_count = 0
@@ -236,6 +360,14 @@ def main():
         dedup_key = f"{item['title'].lower()}|{item['company'].lower()}"
         if norm_u in existing_by_url or dedup_key in existing_by_key:
             continue
+
+        # Translate German/Dutch (or any non-English) postings so scoring and display work in English
+        if item.get("country") not in (None, "India"):
+            orig_title = item["title"]
+            item["title"], t1 = to_english(item["title"])
+            item["summary"], t2 = to_english(item["summary"])
+            item["translated"] = t1 or t2
+            item["original_title"] = orig_title if t1 else ""
 
         score, cat, matched = score_job(item["title"], item["location"], item["summary"])
         if score < 70:
@@ -247,6 +379,9 @@ def main():
             "company": item["company"],
             "location": item["location"],
             "country": item.get("country", "India"),
+            "source": item.get("source", ""),
+            "translated": item.get("translated", False),
+            "original_title": item.get("original_title", ""),
             "exp": item["exp"],
             "score": score,
             "cat": cat,

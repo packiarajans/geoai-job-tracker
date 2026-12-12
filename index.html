@@ -434,6 +434,7 @@
                     <option value="Netherlands">Netherlands</option>
                     <option value="Germany">Germany</option>
                     <option value="Australia">Australia</option>
+                    <option value="Remote">Remote</option>
                 </select>
                 <select id="sortFilter" onchange="renderJobs()">
                     <option value="score">Sort: Highest Fit Score</option>
@@ -566,6 +567,8 @@
               <div class="meta">
                 <span>📍 ${j.location}</span>
                 <span>💼 ${j.exp}</span>
+                ${j.translated ? `<span title="Original: ${(j.original_title || '').replace(/"/g, '&quot;')}">🌐 Translated</span>` : ''}
+                ${j.source ? `<span>🔗 ${j.source}</span>` : ''}
                 <span class="cat-tag">${j.cat}</span>
               </div>
               <div class="summary">${j.summary}</div>
