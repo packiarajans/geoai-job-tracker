@@ -73,10 +73,23 @@ SKILL_WEIGHTS = {
 
 # Countries to search: display name (Jooble) and Adzuna country code
 COUNTRIES = [
-    {"name": "India", "adzuna": "in"},
-    {"name": "Netherlands", "adzuna": "nl"},
-    {"name": "Germany", "adzuna": "de"},
-    {"name": "Australia", "adzuna": "au"},
+    {"name": "India", "adzuna": "in", "region": "India", "queries": 8},
+    {"name": "Netherlands", "adzuna": "nl", "region": "Europe", "queries": 8},
+    {"name": "Germany", "adzuna": "de", "region": "Europe", "queries": 8},
+    {"name": "Australia", "adzuna": "au", "region": "Australia", "queries": 8},
+    # More of Europe. Adzuna covers some of these; the rest are searched through Jooble only.
+    # Fewer queries per country keeps total API calls modest.
+    {"name": "United Kingdom", "adzuna": "gb", "region": "Europe", "queries": 5},
+    {"name": "France", "adzuna": "fr", "region": "Europe", "queries": 4},
+    {"name": "Austria", "adzuna": "at", "region": "Europe", "queries": 4},
+    {"name": "Italy", "adzuna": "it", "region": "Europe", "queries": 4},
+    {"name": "Poland", "adzuna": "pl", "region": "Europe", "queries": 4},
+    {"name": "Switzerland", "adzuna": None, "region": "Europe", "queries": 4},
+    {"name": "Spain", "adzuna": None, "region": "Europe", "queries": 4},
+    {"name": "Sweden", "adzuna": None, "region": "Europe", "queries": 4},
+    {"name": "Ireland", "adzuna": None, "region": "Europe", "queries": 4},
+    {"name": "Belgium", "adzuna": None, "region": "Europe", "queries": 4},
+    {"name": "Finland", "adzuna": None, "region": "Europe", "queries": 4},
 ]
 
 EXCLUDE_PATTERNS = re.compile(
@@ -84,6 +97,15 @@ EXCLUDE_PATTERNS = re.compile(
     re.IGNORECASE,
 )
 
+
+TRANSLATE_LANGS = ("de", "nl", "af", "fr", "it", "es", "pl", "sv", "da", "no", "pt", "fi")
+
+ENGLISH_HINTS = {
+    "data", "scientist", "engineer", "developer", "analyst", "manager", "consultant", "specialist",
+    "senior", "junior", "lead", "architect", "geospatial", "gis", "remote", "sensing", "software",
+    "solution", "solutions", "technical", "researcher", "research", "officer", "sales", "the", "and",
+    "of", "for", "with", "in", "digital", "twin", "cloud", "full", "stack", "python", "spatial",
+}
 
 GEO_TERMS = re.compile(
     r"(\bgis\b|geospatial|geo-spatial|geoai|geoinformat|geodata|geodaten|geodät|remote sensing|"
@@ -105,8 +127,12 @@ def to_english(text: str) -> tuple[str, bool]:
         top = detect_langs(text)[0]
     except Exception:
         return text, False
-    # Only translate text that is confidently German or Dutch (Afrikaans is often a Dutch mis-detection)
-    if not (top.lang in ("de", "nl", "af") and top.prob >= 0.85):
+    # Only translate text that is confidently in a European language (Afrikaans is often Dutch mis-detected)
+    if not (top.lang in TRANSLATE_LANGS and top.prob >= 0.85):
+        return text, False
+    # Short English job titles (e.g. "Geospatial Data Scientist") are sometimes mis-detected: skip them
+    words = re.findall(r"[a-zA-Z]+", text.lower())
+    if len(words) <= 6 and sum(w in ENGLISH_HINTS for w in words) >= 2:
         return text, False
 
     if GEMINI_API_KEY:
@@ -196,7 +222,7 @@ def fetch_jooble() -> list[dict]:
     results = []
     endpoint = f"https://jooble.org/api/{JOOBLE_API_KEY}"
     for country in COUNTRIES:
-        for q in SEARCH_QUERIES:
+        for q in SEARCH_QUERIES[: country.get("queries", 8)]:
             try:
                 r = requests.post(
                     endpoint,
@@ -219,6 +245,7 @@ def fetch_jooble() -> list[dict]:
                             "company": comp,
                             "location": loc,
                             "country": country["name"],
+                            "region": country["region"],
                             "exp": "3–10 Yrs",
                             "summary": snippet[:220] + ("..." if len(snippet) > 220 else ""),
                             "url": link,
@@ -235,7 +262,9 @@ def fetch_adzuna() -> list[dict]:
         return []
     results = []
     for country in COUNTRIES:
-        for q in SEARCH_QUERIES[:5]:
+        if not country.get("adzuna"):
+            continue
+        for q in SEARCH_QUERIES[: min(5, country.get("queries", 5))]:
             try:
                 url = f"https://api.adzuna.com/v1/api/jobs/{country['adzuna']}/search/1"
                 params = {
@@ -262,6 +291,7 @@ def fetch_adzuna() -> list[dict]:
                             "company": comp,
                             "location": loc,
                             "country": country["name"],
+                            "region": country["region"],
                             "exp": "3–8 Yrs",
                             "summary": desc[:220] + ("..." if len(desc) > 220 else ""),
                             "url": link,
@@ -297,6 +327,7 @@ def fetch_arbeitnow() -> list[dict]:
                         "company": (item.get("company_name") or "Hiring Organization").strip(),
                         "location": loc,
                         "country": "Germany",
+                        "region": "Europe",
                         "exp": "3–8 Yrs",
                         "summary": desc[:220] + ("..." if len(desc) > 220 else ""),
                         "url": link,
@@ -330,6 +361,7 @@ def fetch_remotive() -> list[dict]:
                         "company": (item.get("company_name") or "Hiring Organization").strip(),
                         "location": f"Remote ({(item.get('candidate_required_location') or 'Worldwide').strip()})",
                         "country": "Remote",
+                        "region": "Remote",
                         "exp": "3–8 Yrs",
                         "summary": desc[:220] + ("..." if len(desc) > 220 else ""),
                         "url": link,
@@ -379,6 +411,7 @@ def main():
             "company": item["company"],
             "location": item["location"],
             "country": item.get("country", "India"),
+            "region": item.get("region", "India"),
             "source": item.get("source", ""),
             "translated": item.get("translated", False),
             "original_title": item.get("original_title", ""),

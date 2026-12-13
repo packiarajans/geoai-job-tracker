@@ -431,9 +431,21 @@
                     <option value="Bengaluru">Bengaluru</option>
                     <option value="Hyderabad">Hyderabad</option>
                     <option value="Delhi">Delhi / NCR</option>
+                    <option value="Europe">All Europe</option>
                     <option value="Netherlands">Netherlands</option>
                     <option value="Germany">Germany</option>
                     <option value="Australia">Australia</option>
+                    <option value="United Kingdom">United Kingdom</option>
+                    <option value="France">France</option>
+                    <option value="Austria">Austria</option>
+                    <option value="Italy">Italy</option>
+                    <option value="Poland">Poland</option>
+                    <option value="Switzerland">Switzerland</option>
+                    <option value="Spain">Spain</option>
+                    <option value="Sweden">Sweden</option>
+                    <option value="Ireland">Ireland</option>
+                    <option value="Belgium">Belgium</option>
+                    <option value="Finland">Finland</option>
                     <option value="Remote">Remote</option>
                 </select>
                 <select id="sortFilter" onchange="renderJobs()">
@@ -540,7 +552,7 @@
             let filtered = JOBS.filter(j => {
                 const matchQ = !q || (j.title + j.company + j.summary + j.match + j.location).toLowerCase().includes(q);
                 const matchCat = cat === 'ALL' || j.cat === cat;
-                const matchLoc = loc === 'ALL' || (j.location + ' ' + (j.country || '')).toLowerCase().includes(loc.toLowerCase());
+                const matchLoc = loc === 'ALL' || (j.location + ' ' + (j.country || '') + ' ' + (j.region || '')).toLowerCase().includes(loc.toLowerCase());
                 return matchQ && matchCat && matchLoc;
             });
 
