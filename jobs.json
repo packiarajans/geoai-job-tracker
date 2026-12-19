@@ -1,7 +1,7 @@
 {
-  "last_updated_ist": "12 Dec 2026, 04:07 PM IST",
+  "last_updated_ist": "19 Dec 2026, 12:57 PM IST",
   "new_roles_added_today": 0,
-  "total_roles": 5,
+  "total_roles": 6,
   "jobs": [
     {
       "rank": 1,
@@ -72,6 +72,25 @@
       "gap": "Retail mobility/GPS footfall trace datasets.",
       "url": "https://geoiq.ai/careers/data-scientist",
       "added_date": "2026-12-12"
+    },
+    {
+      "title": "Senior DB Admin: PostgreSQL, PostGIS & FastAPI (Hybrid)",
+      "company": "IPO",
+      "location": "Nederland",
+      "country": "Netherlands",
+      "region": "Europe",
+      "source": "Adzuna",
+      "translated": false,
+      "original_title": "",
+      "exp": "3–8 Yrs",
+      "score": 71,
+      "cat": "Good Match",
+      "summary": "pIPO zoekt een Database Administrator met backend-vaardigheden voor de NDFF-omgeving in Nederland. Je waarborgt schaalbaarheid en robuustheid van de databank onder hoge belasting, bouwt REST API’s en werkt nauw samen met...",
+      "match": "Strong overlap on Postgis, Postgresql, Fastapi plus enterprise architecture.",
+      "gap": "Review full job description for niche domain tools.",
+      "url": "https://www.adzuna.nl/land/ad/5997552023?se=rGC6Nrj28RGED-sNUJZE3A&utm_medium=api&utm_source=2d25ca3e&v=366D7B4EC0B190FDB251773EA5348DE8B00D8E79",
+      "added_date": "2026-12-13",
+      "rank": 6
     }
   ]
 }
