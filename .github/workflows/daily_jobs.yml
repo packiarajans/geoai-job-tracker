@@ -41,12 +41,20 @@ jobs:
         run: |
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
-          git add jobs.json
-          git diff --quiet && git diff --staged --quiet || git commit -m "chore: daily GeoAI job feed refresh"
-          # main may have moved since checkout (e.g. you pushed code): rebase on top, keeping this run's jobs.json
-          for i in 1 2 3; do
-            git pull --rebase -X theirs origin main && git push && exit 0
+          cp jobs.json /tmp/jobs.json
+          for i in 1 2 3 4 5; do
+            # Always start from the newest main, then put this run's jobs.json on top (no conflicts possible)
+            git fetch origin main
+            git reset --hard origin/main
+            cp /tmp/jobs.json jobs.json
+            git add jobs.json
+            if git diff --staged --quiet; then
+              echo "jobs.json unchanged, nothing to commit."
+              exit 0
+            fi
+            git commit -m "chore: daily GeoAI job feed refresh"
+            git push origin HEAD:main && exit 0
             echo "Push attempt $i failed, retrying..."
-            sleep 5
+            sleep $((i * 5))
           done
           exit 1
