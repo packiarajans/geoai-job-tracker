@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write
 
+# Never run two refreshes at once
+concurrency:
+  group: daily-job-refresh
+  cancel-in-progress: false
+
 jobs:
   update-jobs:
     runs-on: ubuntu-latest
@@ -38,4 +43,10 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git add jobs.json
           git diff --quiet && git diff --staged --quiet || git commit -m "chore: daily GeoAI job feed refresh"
-          git push
+          # main may have moved since checkout (e.g. you pushed code): rebase on top, keeping this run's jobs.json
+          for i in 1 2 3; do
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push attempt $i failed, retrying..."
+            sleep 5
+          done
+          exit 1
