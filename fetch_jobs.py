@@ -17,6 +17,8 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 JOOBLE_API_KEY = os.getenv("JOOBLE_API_KEY", "").strip()
 ADZUNA_APP_ID = os.getenv("ADZUNA_APP_ID", "").strip()
 ADZUNA_APP_KEY = os.getenv("ADZUNA_APP_KEY", "").strip()
+CAREERJET_API_KEY = os.getenv("CAREERJET_API_KEY", "").strip()
+REED_API_KEY = os.getenv("REED_API_KEY", "").strip()
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -73,7 +75,7 @@ SKILL_WEIGHTS = {
 
 # Countries to search: display name (Jooble) and Adzuna country code
 COUNTRIES = [
-    {"name": "India", "adzuna": "in", "region": "India", "queries": 8},
+    {"name": "India", "adzuna": "in", "region": "India, Asia", "queries": 8},
     {"name": "Netherlands", "adzuna": "nl", "region": "Europe", "queries": 8},
     {"name": "Germany", "adzuna": "de", "region": "Europe", "queries": 8},
     {"name": "Australia", "adzuna": "au", "region": "Australia", "queries": 8},
@@ -84,13 +86,28 @@ COUNTRIES = [
     {"name": "Austria", "adzuna": "at", "region": "Europe", "queries": 4},
     {"name": "Italy", "adzuna": "it", "region": "Europe", "queries": 4},
     {"name": "Poland", "adzuna": "pl", "region": "Europe", "queries": 4},
-    {"name": "Switzerland", "adzuna": None, "region": "Europe", "queries": 4},
-    {"name": "Spain", "adzuna": None, "region": "Europe", "queries": 4},
+    {"name": "Switzerland", "adzuna": "ch", "region": "Europe", "queries": 4},
+    {"name": "Spain", "adzuna": "es", "region": "Europe", "queries": 4},
     {"name": "Sweden", "adzuna": None, "region": "Europe", "queries": 4},
     {"name": "Ireland", "adzuna": None, "region": "Europe", "queries": 4},
-    {"name": "Belgium", "adzuna": None, "region": "Europe", "queries": 4},
+    {"name": "Belgium", "adzuna": "be", "region": "Europe", "queries": 4},
     {"name": "Finland", "adzuna": None, "region": "Europe", "queries": 4},
+    {"name": "Singapore", "adzuna": "sg", "region": "Asia", "queries": 5},
 ]
+
+# Careerjet locale per country (only countries listed here are searched on Careerjet)
+CAREERJET_LOCALES = {
+    "Finland": "fi_FI",
+    "Netherlands": "nl_NL",
+    "Germany": "de_DE",
+    "United Kingdom": "en_GB",
+    "Sweden": "sv_SE",
+    "Ireland": "en_IE",
+    "Singapore": "en_SG",
+    "Australia": "en_AU",
+    "India": "en_IN",
+}
+CAREERJET_QUERIES = ["GIS", "geospatial", "remote sensing", "GeoAI"]
 
 EXCLUDE_PATTERNS = re.compile(
     r"\b(intern|internship|fresher|0-1\s*yr|data\s*entry\s*operator|autocad\s*draftsman|telecaller|bpo)\b",
@@ -373,6 +390,157 @@ def fetch_remotive() -> list[dict]:
     return results
 
 
+def fetch_bundesagentur() -> list[dict]:
+    """Germany's federal job board (Bundesagentur fuer Arbeit), public client key, no signup. German text is translated later."""
+    results = []
+    headers = {"X-API-Key": "jobboerse-jobsuche"}
+    url = "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobs"
+    for q in ("GIS", "Geoinformatik", "Fernerkundung", "Geodaten", "Geospatial"):
+        try:
+            r = requests.get(url, params={"was": q, "size": 50, "page": 1, "veroeffentlichtseit": 14},
+                             headers=headers, timeout=20)
+            if r.status_code != 200:
+                continue
+            for item in r.json().get("stellenangebote", []):
+                title = (item.get("titel") or "").strip()
+                beruf = (item.get("beruf") or "").strip()
+                ref = (item.get("refnr") or "").strip()
+                if not title or not ref or EXCLUDE_PATTERNS.search(title) or not GEO_TERMS.search(f"{title} {beruf}"):
+                    continue
+                ort = item.get("arbeitsort") or {}
+                loc = ", ".join(x for x in (ort.get("ort"), ort.get("region")) if x) or "Germany"
+                results.append(
+                    {
+                        "title": title,
+                        "company": (item.get("arbeitgeber") or "Hiring Organization").strip(),
+                        "location": loc,
+                        "country": "Germany",
+                        "region": "Europe",
+                        "exp": "3–8 Yrs",
+                        "summary": beruf,
+                        "url": f"https://www.arbeitsagentur.de/jobsuche/jobdetail/{ref}",
+                        "source": "Arbeitsagentur",
+                    }
+                )
+        except Exception as e:
+            print(f"[Arbeitsagentur] '{q}' failed: {e}")
+    return results
+
+
+def fetch_mycareersfuture() -> list[dict]:
+    """Singapore's national job portal public search API (no key)."""
+    results = []
+    for q in ("GIS", "geospatial", "remote sensing", "GeoAI"):
+        try:
+            r = requests.get("https://api.mycareersfuture.gov.sg/v2/jobs",
+                             params={"search": q, "limit": 50, "page": 0, "sortBy": "new_posting_date"}, timeout=20)
+            if r.status_code != 200:
+                continue
+            for item in r.json().get("results", []):
+                title = (item.get("title") or "").strip()
+                desc = strip_html(item.get("description", ""))
+                meta = item.get("metadata") or {}
+                link = (meta.get("jobDetailsUrl") or "").strip()
+                if not link and item.get("uuid"):
+                    link = f"https://www.mycareersfuture.gov.sg/job/{item['uuid']}"
+                if not title or not link or EXCLUDE_PATTERNS.search(title) or not GEO_TERMS.search(f"{title} {desc[:600]}"):
+                    continue
+                comp = ((item.get("postedCompany") or {}).get("name") or "Hiring Organization").strip()
+                results.append(
+                    {
+                        "title": title,
+                        "company": comp,
+                        "location": "Singapore",
+                        "country": "Singapore",
+                        "region": "Asia",
+                        "exp": "3–8 Yrs",
+                        "summary": desc[:220] + ("..." if len(desc) > 220 else ""),
+                        "url": link,
+                        "source": "MyCareersFuture",
+                    }
+                )
+        except Exception as e:
+            print(f"[MyCareersFuture] '{q}' failed: {e}")
+    return results
+
+
+def fetch_careerjet() -> list[dict]:
+    if not CAREERJET_API_KEY:
+        return []
+    results = []
+    for country in COUNTRIES:
+        locale = CAREERJET_LOCALES.get(country["name"])
+        if not locale:
+            continue
+        for q in CAREERJET_QUERIES:
+            try:
+                r = requests.get(
+                    "https://search.api.careerjet.net/v4/query",
+                    params={"keywords": q, "locale_code": locale, "page_size": 20, "page": 1, "sort": "date",
+                            "user_ip": "127.0.0.1", "user_agent": "geoai-job-tracker/1.0"},
+                    auth=(CAREERJET_API_KEY, ""),
+                    timeout=20,
+                )
+                if r.status_code != 200:
+                    continue
+                for item in r.json().get("jobs", []):
+                    title = (item.get("title") or "").strip()
+                    link = (item.get("url") or "").strip()
+                    desc = strip_html(item.get("description", ""))
+                    if not title or not link or EXCLUDE_PATTERNS.search(title):
+                        continue
+                    results.append(
+                        {
+                            "title": title,
+                            "company": (item.get("company") or "Hiring Organization").strip(),
+                            "location": (item.get("locations") or country["name"]).strip(),
+                            "country": country["name"],
+                            "region": country["region"],
+                            "exp": "3–8 Yrs",
+                            "summary": desc[:220] + ("..." if len(desc) > 220 else ""),
+                            "url": link,
+                            "source": "Careerjet",
+                        }
+                    )
+            except Exception as e:
+                print(f"[Careerjet] {country['name']} / '{q}' failed: {e}")
+    return results
+
+
+def fetch_reed() -> list[dict]:
+    if not REED_API_KEY:
+        return []
+    results = []
+    for q in ("GIS", "geospatial", "remote sensing", "GeoAI"):
+        try:
+            r = requests.get("https://www.reed.co.uk/api/1.0/search",
+                             params={"keywords": q, "resultsToTake": 25}, auth=(REED_API_KEY, ""), timeout=20)
+            if r.status_code != 200:
+                continue
+            for item in r.json().get("results", []):
+                title = (item.get("jobTitle") or "").strip()
+                link = (item.get("jobUrl") or "").strip()
+                desc = strip_html(item.get("jobDescription", ""))
+                if not title or not link or EXCLUDE_PATTERNS.search(title):
+                    continue
+                results.append(
+                    {
+                        "title": title,
+                        "company": (item.get("employerName") or "Hiring Organization").strip(),
+                        "location": (item.get("locationName") or "United Kingdom").strip(),
+                        "country": "United Kingdom",
+                        "region": "Europe",
+                        "exp": "3–8 Yrs",
+                        "summary": desc[:220] + ("..." if len(desc) > 220 else ""),
+                        "url": link,
+                        "source": "Reed",
+                    }
+                )
+        except Exception as e:
+            print(f"[Reed] '{q}' failed: {e}")
+    return results
+
+
 def main():
     existing_jobs = []
     if os.path.exists("jobs.json"):
@@ -383,14 +551,38 @@ def main():
     existing_by_url = {normalize_url(j["url"]): j for j in existing_jobs if j.get("url")}
     existing_by_key = {f"{j['title'].lower()}|{j['company'].lower()}": j for j in existing_jobs}
 
-    fresh_raw = fetch_jooble() + fetch_adzuna() + fetch_arbeitnow() + fetch_remotive()
+    fresh_raw = (
+        fetch_jooble()
+        + fetch_adzuna()
+        + fetch_arbeitnow()
+        + fetch_remotive()
+        + fetch_bundesagentur()
+        + fetch_mycareersfuture()
+        + fetch_careerjet()
+        + fetch_reed()
+    )
     merged = list(existing_jobs)
+
+    # ---- Diagnostics: shows in the Actions log which sources work and why roles get dropped ----
+    from collections import Counter
+
+    keys = {
+        "JOOBLE_API_KEY": JOOBLE_API_KEY,
+        "ADZUNA_APP_ID/KEY": ADZUNA_APP_ID and ADZUNA_APP_KEY,
+        "CAREERJET_API_KEY": CAREERJET_API_KEY,
+        "REED_API_KEY": REED_API_KEY,
+        "GEMINI_API_KEY": GEMINI_API_KEY,
+    }
+    print("Keys present:", ", ".join(f"{k}={'yes' if v else 'NO'}" for k, v in keys.items()))
+    print("Raw results per source:", dict(Counter(i.get("source", "?") for i in fresh_raw)) or "none")
+    dropped = Counter()
 
     new_count = 0
     for item in fresh_raw:
         norm_u = normalize_url(item["url"])
         dedup_key = f"{item['title'].lower()}|{item['company'].lower()}"
         if norm_u in existing_by_url or dedup_key in existing_by_key:
+            dropped["already in feed"] += 1
             continue
 
         # Translate German/Dutch (or any non-English) postings so scoring and display work in English
@@ -401,8 +593,18 @@ def main():
             item["translated"] = t1 or t2
             item["original_title"] = orig_title if t1 else ""
 
+        # Outside India, snippets are short and in other languages, so skill-keyword scores run low.
+        # Require a clear geospatial term instead, and accept the baseline score.
+        min_score = 70
+        if item.get("country") not in (None, "India"):
+            if not GEO_TERMS.search(f"{item['title']} {item['summary']} {item.get('original_title', '')}"):
+                dropped["no geospatial term (non-India)"] += 1
+                continue
+            min_score = 65
+
         score, cat, matched = score_job(item["title"], item["location"], item["summary"])
-        if score < 70:
+        if score < min_score:
+            dropped[f"score below {min_score}"] += 1
             continue
 
         match_txt, gap_txt = enrich_with_gemini(item["title"], item["company"], item["summary"], matched)
@@ -445,6 +647,7 @@ def main():
     with open("jobs.json", "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2, ensure_ascii=False)
 
+    print("Dropped:", dict(dropped) or "none")
     print(f"Updated jobs.json: {len(merged)} total roles ({new_count} new).")
 
 
